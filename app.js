@@ -16,6 +16,7 @@
 
   /* ---------- icons (Hearth svg-icons) ---------- */
   var ICONS = {
+    calendar: { s: 24, d: 'M5 22q-.825 0-1.412-.587A1.93 1.93 0 0 1 3 20V6q0-.825.587-1.412A1.93 1.93 0 0 1 5 4h1V2h2v2h8V2h2v2h1q.825 0 1.413.588Q21 5.175 21 6v14q0 .825-.587 1.413A1.93 1.93 0 0 1 19 22zm0-2h14V10H5zM5 8h14V6H5zm0 0V6zm7 6a1 1 0 0 1-.713-.287A.97.97 0 0 1 11 13q0-.425.287-.713A.97.97 0 0 1 12 12q.425 0 .713.287.287.288.287.713 0 .424-.287.713A.97.97 0 0 1 12 14m-4 0a1 1 0 0 1-.713-.287A.97.97 0 0 1 7 13q0-.425.287-.713A.97.97 0 0 1 8 12q.425 0 .713.287Q9 12.575 9 13q0 .424-.287.713A.97.97 0 0 1 8 14m8 0a1 1 0 0 1-.712-.287A.97.97 0 0 1 15 13q0-.425.288-.713A.97.97 0 0 1 16 12q.424 0 .712.287.288.288.288.713 0 .424-.288.713A.97.97 0 0 1 16 14m-4 4a1 1 0 0 1-.713-.288A.97.97 0 0 1 11 17q0-.425.287-.712A.97.97 0 0 1 12 16q.425 0 .713.288.287.287.287.712 0 .425-.287.712A.97.97 0 0 1 12 18m-4 0a1 1 0 0 1-.713-.288A.97.97 0 0 1 7 17q0-.425.287-.712A.97.97 0 0 1 8 16q.425 0 .713.288Q9 16.575 9 17t-.287.712A.97.97 0 0 1 8 18m8 0a1 1 0 0 1-.712-.288A.97.97 0 0 1 15 17q0-.425.288-.712A.97.97 0 0 1 16 16q.424 0 .712.288.288.287.288.712t-.288.712A.97.97 0 0 1 16 18' },
     add: { s: 24, d: 'M13.131 22.182H10.87v-9.05H1.818v-2.263h9.05V1.818h2.263v9.05h9.051v2.263h-9.05z' },
     down: { s: 24, d: 'm2 7.887 1.775-1.775L12 14.338l8.225-8.226L22 7.887l-10 10z' },
     right: { s: 20, d: 'M6.507 18 5 16.58 11.985 10 5 3.42 6.507 2 15 10z' },
@@ -37,6 +38,24 @@
   function isoDay(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function plusDays(n) { var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; }
 
+  /* ---------- typeable dates (DD/MM/YYYY text box + native calendar picker) ---------- */
+  function isoToGB(iso) { var p = String(iso || '').split('-'); return p.length === 3 && p[0].length === 4 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+  function gbToISO(txt) {
+    var m = /^(\d{1,2})[\/. -](\d{1,2})[\/. -](\d{4})$/.exec(String(txt).trim());
+    if (!m) return '';
+    var d = Number(m[1]), mo = Number(m[2]), y = Number(m[3]), dt = new Date(y, mo - 1, d);
+    if (y < 1900 || mo < 1 || mo > 12 || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return '';
+    return y + '-' + pad(mo) + '-' + pad(d);
+  }
+  function dateInputHtml(id, key, value, err, min, max) {
+    var txt = ui.dateDraft[key] !== undefined ? ui.dateDraft[key] : isoToGB(value);
+    return '<div class="date-wrap">' +
+      '<input class="input" id="' + id + '" type="text" inputmode="numeric" autocomplete="off" placeholder="DD/MM/YYYY" maxlength="10" data-dtext data-dk="' + key + '" data-fid="' + key + '" value="' + esc(txt) + '"' + err + '>' +
+      '<button type="button" class="date-btn" data-act="datePick" data-dk="' + key + '" data-fid="' + key + ':cal" aria-label="Choose date from calendar">' + ic('calendar', 24) + '</button>' +
+      '<input class="date-native" type="date" tabindex="-1" aria-hidden="true" data-k="' + key + '" data-dnative value="' + esc(value) + '"' + (min ? ' min="' + min + '"' : '') + (max ? ' max="' + max + '"' : '') + '>' +
+      '</div>';
+  }
+
   /* ---------- state ---------- */
   function computeCost(a) {
     var R = C.rebuild, cost = R.baseCost;
@@ -52,7 +71,7 @@
     return { answers: C.persona(), rebuildConfirmed: C.rebuild.baseCost, rebuildAdjusted: false, maxStep: 5, reached: false, consent: false, log: [], t0: Date.now() };
   }
   var S = fresh();
-  var ui = { editing: null, draft: null, errors: {}, modal: null, consentError: false, addrManual: false, itemDraft: {}, openerFid: null };
+  var ui = { editing: null, draft: null, errors: {}, modal: null, consentError: false, addrManual: false, itemDraft: {}, openerFid: null, dateDraft: {} };
 
   function load() {
     if (!version) return;
@@ -131,9 +150,9 @@
         case 'rebuild':
           if (v === '' || v === undefined || isNaN(v) || v < 1) e[f.k] = 'Enter an amount';
           break;
-        case 'date': if (!v) e[f.k] = 'Enter a date'; break;
+        case 'date': if (!v) e[f.k] = ui.dateDraft[f.k] ? 'Enter a real date, like 12/12/2025' : 'Enter a date'; break;
         case 'startdate':
-          if (!v) e[f.k] = 'Select a start date';
+          if (!v) e[f.k] = ui.dateDraft[f.k] ? 'Enter a real date, like 12/12/2025' : 'Select a start date';
           else if (v < today) e[f.k] = 'Choose a date that is today or later';
           else if (v > max) e[f.k] = 'Choose a date within the next 30 days';
           break;
@@ -246,7 +265,7 @@
       case 'text':
         return wrap(f, '<input class="input" id="' + id + '" type="' + (f.type || 'text') + '" data-k="' + f.k + '" data-fid="' + f.k + '" value="' + esc(a[f.k]) + '" autocomplete="off"' + err + '>', ctx, false);
       case 'date':
-        return wrap(f, '<input class="input" id="' + id + '" type="date" data-k="' + f.k + '" data-fid="' + f.k + '" value="' + esc(a[f.k]) + '"' + err + '>', ctx, false);
+        return wrap(f, dateInputHtml(id, f.k, a[f.k], err), ctx, false);
       case 'currency': {
         var off = f.optOut && a[f.optOut];
         var body = '<div class="input-wrap"><span class="prefix">£</span><input class="input input--narrow" id="' + id + '" inputmode="decimal" data-money data-k="' + f.k + '" data-fid="' + f.k + '" value="' + esc(off ? '' : fmtMoneyInput(a[f.k], f.pence)) + '"' + (off ? ' disabled' : '') + err + ' autocomplete="off"></div>';
@@ -263,7 +282,7 @@
       case 'startdate': {
         var tiles = tilesHtml({ k: 'startChoice', t: 'radio', opts: U.O.start }, a, { errors: {} }, false, 'setStart');
         var dateInput = a.startChoice === 'other'
-          ? '<div style="margin-top:24px"><label class="field__label" for="' + id + '">Please select date</label><div class="field__body"><input class="input" type="date" id="' + id + '" data-k="startDate" data-fid="startDate" min="' + isoDay(plusDays(0)) + '" max="' + isoDay(plusDays(30)) + '" value="' + esc(a.startDate) + '"' + err + '></div></div>'
+          ? '<div style="margin-top:24px"><label class="field__label" for="' + id + '">Please select date</label><div class="field__body">' + dateInputHtml(id, 'startDate', a.startDate, err, isoDay(plusDays(0)), isoDay(plusDays(30))) + '</div></div>'
           : '';
         return wrap({ k: 'startDate', q: f.q, help: f.help }, tiles + dateInput, ctx, true).replace('id="f-startDate-l"', 'id="f-startChoice-l"');
       }
@@ -509,7 +528,7 @@
 
   /* ---------- actions ---------- */
   function afterRoute() {
-    ui.errors = {}; ui.consentError = false;
+    ui.errors = {}; ui.consentError = false; ui.dateDraft = {};
     window.scrollTo(0, 0);
     var rt = route();
     log('view', rt.name === 'step' ? 'step/' + rt.card : rt.name);
@@ -538,10 +557,15 @@
         setVal(ds.k, v); render(); break;
       }
       case 'setStart': {
-        setVal('startChoice', ds.v);
+        setVal('startChoice', ds.v); delete ui.dateDraft.startDate;
         if (ds.v === 'today') setVal('startDate', isoDay(plusDays(0)));
         if (ds.v === 'tomorrow') setVal('startDate', isoDay(plusDays(1)));
         render(); break;
+      }
+      case 'datePick': {
+        var nat = t.parentNode.querySelector('[data-dnative]');
+        if (nat) { try { if (nat.showPicker) nat.showPicker(); else { nat.focus(); nat.click(); } } catch (er3) { nat.focus(); } }
+        break;
       }
       case 'pickAddr': setVal('address', ds.v); render(); break;
       case 'addrManual': ui.addrManual = !ui.addrManual; render(); break;
@@ -579,7 +603,7 @@
         log('bar_return', route().card); go('#/summary'); break;
       case 'edit': {
         if (ui.editing && ui.editing !== ds.card) log('edit_discarded', ui.editing);
-        ui.editing = ds.card; ui.draft = clone(S.answers); ui.errors = {}; log('edit_open', ds.card); render();
+        ui.editing = ds.card; ui.draft = clone(S.answers); ui.errors = {}; ui.dateDraft = {}; log('edit_open', ds.card); render();
         var card = document.getElementById('card-' + ds.card); if (card) card.scrollIntoView({ block: 'nearest' });
         var first = card && card.querySelector('input:not([disabled]),select,button.tile'); if (first) first.focus({ preventScroll: true });
         break;
@@ -587,12 +611,12 @@
       case 'save': {
         var sc = cardById(ds.card), er = validate(sc, ui.draft);
         if (Object.keys(er).length) { ui.errors = er; render(); focusFirstError(); break; }
-        commitDraft(); ui.editing = null; ui.draft = null; ui.errors = {}; log('edit_save', ds.card); render();
+        commitDraft(); ui.editing = null; ui.draft = null; ui.errors = {}; ui.dateDraft = {}; log('edit_save', ds.card); render();
         var done = document.getElementById('card-' + ds.card); if (done) done.scrollIntoView({ block: 'nearest' });
         var eb = document.querySelector('[data-fid="edit:' + ds.card + '"]'); if (eb) eb.focus({ preventScroll: true });
         break;
       }
-      case 'cancel': { var id = ui.editing; ui.editing = null; ui.draft = null; ui.errors = {}; log('edit_cancel', id); render(); var b2 = document.querySelector('[data-fid="edit:' + id + '"]'); if (b2) b2.focus({ preventScroll: true }); break; }
+      case 'cancel': { var id = ui.editing; ui.editing = null; ui.draft = null; ui.errors = {}; ui.dateDraft = {}; log('edit_cancel', id); render(); var b2 = document.querySelector('[data-fid="edit:' + id + '"]'); if (b2) b2.focus({ preventScroll: true }); break; }
       case 'consent': S.consent = t.checked; ui.consentError = false; save(); render(); break;
       case 'summaryBack': go('#/step/5a'); break;
       case 'getQuote':
@@ -618,7 +642,19 @@
     if (t.matches('[data-it]')) {
       var k = t.getAttribute('data-ik'); ui.itemDraft[k] = ui.itemDraft[k] || { name: '', value: '' }; ui.itemDraft[k][t.getAttribute('data-it')] = t.value; delete ui.errors[k]; return;
     }
+    if (t.matches('[data-dtext]')) {
+      var dk = t.getAttribute('data-dk'), raw = t.value;
+      if (!/[^0-9]$/.test(raw) && t.selectionStart === raw.length && !(e.inputType || '').startsWith('delete')) {
+        var dg = raw.replace(/[^0-9]/g, '').slice(0, 8);
+        raw = dg.length > 4 ? dg.slice(0, 2) + '/' + dg.slice(2, 4) + '/' + dg.slice(4) : dg.length > 2 ? dg.slice(0, 2) + '/' + dg.slice(2) : dg;
+        if (raw !== t.value) t.value = raw;
+      }
+      ui.dateDraft[dk] = raw; setVal(dk, gbToISO(raw)); delete ui.errors[dk];
+      var nv = t.parentNode.querySelector('[data-dnative]'); if (nv) nv.value = gbToISO(raw);
+      return;
+    }
     if (!t.matches('input[data-k]') || t.type === 'checkbox') return;
+    if (t.hasAttribute('data-dnative')) delete ui.dateDraft[t.getAttribute('data-k')];
     var key = t.getAttribute('data-k');
     if (t.hasAttribute('data-money')) {
       var s = t.value.replace(/[^0-9.]/g, '');
